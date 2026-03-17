@@ -1,0 +1,109 @@
+from flask import Flask, request
+from flask import jsonify
+from controllers.login import login
+from controllers.fill_core_form import fill_core_form
+from controllers.create_session import create_session
+from controllers.add_swipe import add_swipe
+from DB.db_interaction import DBInteractor
+from pydantic import BaseModel
+from sentence_transformers import SentenceTransformer
+from sklearn.metrics.pairwise import cosine_similarity
+import logging
+from ml import *
+from mangum import Mangum
+
+app = Flask(__name__)
+db_interactor = DBInteractor()
+sessions = {}
+model = SentenceTransformer("paraphrase-multilingual-MiniLM-L12-v2")
+
+print(cosine_similarity([a], [b]))
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+@app.before_request
+def log_request_info():
+    logger.info(f"Запрос: {request.method} {request.url} от {request.remote_addr}")
+
+class Session(BaseModel):
+	session_id: int
+	user_id: int
+	core: dict
+	context: dict
+	likes: list[int] = []
+	dislikes: list[int] = []
+	mab_state: dict[str, dict] = {}  # {activity_id: {likes, dislikes}}
+	batch: list[dict] = []
+
+@app.route("/")
+def index():
+	return {}
+
+@app.route("/api/login", methods=['POST'])
+def api_login():
+	payload = request.form
+	if "mail" in payload:
+		res = login(db_interactor, payload["mail"])
+	else:
+		res = login(db_interactor, payload["phone"])
+	ans = jsonify(res)
+	return ans
+
+@app.route("/api/fill_core_form", methods=['POST'])
+def api_fill_core_form():
+	payload = request.form
+	res = fill_core_form(db_interactor, int(payload["uid"]), int(payload["sex"]), int(payload["age"]), payload["hobbies"], int(payload["like_sport"]))
+	ans = jsonify(res)
+	return ans
+
+@app.route("/api/create_session", methods=['POST'])
+def api_create_session():
+	payload = request.form
+	res = create_session(db_interactor, int(payload["uid"]), float(payload["free_hours"]), int(payload["company"]), payload["place"], payload["props"], payload["vibe"])
+	sid = int(res["id"])
+	res1 = db_interactor.get_core_by_uid(int(payload["uid"]))["core"]
+	res1["hobbies"] = model.encode(res1["hobbies"])
+	batch = compute_initial_batch(res1, {"context": {"free_hours": float(payload["free_hours"]), "company": int(payload["company"]), "place": payload["place"], "props": payload["props"], "vibe": payload["vibe"]}})	
+	cur_session = Session(session_id=sid, user_id=payload["uid"], core=res1, context={"free_hours": float(payload["free_hours"]), "company": int(payload["company"]), "place": payload["place"], "props": payload["props"], "vibe": payload["vibe"]}, batch=batch)
+	sessions[sid] = cur_session
+	res["batch"] = batch
+	ans = jsonify(res)
+	return ans
+
+@app.route("/api/swipe")
+def api_swipe():
+	payload = request.form
+	session = sessions.get(int(payload["sid"]))
+	if session:
+		activity_id = int(payload["activity_id"])
+		activity_subcategory = payload["activity_subcat"]
+		like = int(payload["like"])
+		if like:
+			session.likes.append(activity_id)
+		else:
+			session.dislikes.append(activity_id)
+		session.mab_state[activity_subcategory] = session.mab_state.get(activity_subcategory, {"likes": 0, "dislikes": 0})
+		session.mab_state[activity_subcategory]["likes" if like else "dislikes"] += 1
+		add_swipe(int(payload["sid"]), like, activity_id)
+		new_batch = compute_new_batch(session, model)
+		session.batch = new_batch
+		sessions[int(payload["sid"])] = session
+		return {"status": 0}
+	return {"status": 1}
+
+@app.route("/api/generate_batch")
+def api_get_new_batch():
+	payload = request.form
+	sid = int(payload["sid"])
+	session = sessions.get(sid)
+	if session:
+		return {"status": 0, "batch": session.batch}
+	else:
+		return {"status": 1}
+
+
+handler = Mangum(app)
+
+# if __name__ == "__main__":
+# 	app.run(host="0.0.0.0", port=80)
