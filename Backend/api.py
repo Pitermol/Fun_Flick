@@ -10,7 +10,7 @@ from sentence_transformers import SentenceTransformer
 from sklearn.metrics.pairwise import cosine_similarity
 import logging
 from ml import *
-from mangum import Mangum
+# from mangum import Mangum
 
 app = Flask(__name__)
 db_interactor = DBInteractor()
@@ -103,7 +103,7 @@ def api_get_new_batch():
 		return {"status": 1}
 
 
-handler = Mangum(app)
+# handler = Mangum(app)
 
-# if __name__ == "__main__":
-# 	app.run(host="0.0.0.0", port=80)
+if __name__ == "__main__":
+	app.run(host="0.0.0.0", port=80)
