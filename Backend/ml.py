@@ -6,8 +6,15 @@ import random
 import numpy as np
 from sklearn.metrics.pairwise import cosine_similarity
 import os
+import pickle
 from rapidfuzz import process, fuzz
 EMBEDDINGS_CACHE = {}
+
+try:
+	with open("embeddings.pkl", "rb") as f:
+		EMBEDDINGS_CACHE = pickle.load(f)
+except FileNotFoundError:
+	pass
 
 # DBPATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "items.db")
 DBPATH = "items.db"
@@ -22,7 +29,7 @@ con, cur = create_connection(DBPATH)
 
 def compute_initial_batch(core, session):
 	context = session["context"]
-	query = f"SELECT * FROM activities WHERE online = {context["place"] == "online"} AND players_min <= {context['company']} AND players_max >= {context['company']}"
+	query = f"SELECT * FROM activities WHERE online = {int(context['place'] == 'online')} AND players_min <= {context['company']} AND players_max >= {context['company']}"
 	available_items = cur.execute(query)
 	available_items = available_items.fetchall()
 	available_items = list(map(lambda x: dict(x), available_items))
@@ -69,14 +76,19 @@ def compute_new_batch(session, model, batch_size=7):
 			time_score *= 0.7
 		gender_score = 1 - abs(sex * 100 - item["gender"]) / 100
 		props_score = 1
-		needed_props = item["props"].split(",")
+		needed_props = [p.strip() for p in item["props"].split(",") if p.strip()]
 		for prop in needed_props:
-			best_match, score, _ = process.extractOne(prop.lower(), [up.lower() for up in props], scorer=fuzz.token_sort_ratio)
-			if score < 80:
+			match_res = process.extractOne(prop.lower(), [up.lower() for up in props], scorer=fuzz.token_sort_ratio)
+			if match_res and match_res[1] >= 80:
+				pass
+			else:
 				props_score /= 3
-		best_match, score, _ = process.extractOne(vibe.lower(), [tag.lower() for tag in item["tags"].split(",")], scorer=fuzz.token_sort_ratio)
-		mood_score = score / 100
-		mab_score = tag_scores.get(item["subcategory"], 0)
+		
+		vibe_tags = [tag.strip() for tag in item["tags"].split(",") if tag.strip()]
+		match_res = process.extractOne(vibe.lower(), [tag.lower() for tag in vibe_tags], scorer=fuzz.token_sort_ratio)
+		mood_score = (match_res[1] / 100) if match_res else 0.0
+		
+		mab_score = tag_scores.get(item["subcategory"], np.random.beta(1, 1))
 		cosine_score = similarities[i]
 		activities_scores[item["id"]] = 0.3 * cosine_score + 0.3 * mab_score + 0.2 * mood_score + 0.2 * props_score + 0.2 * gender_score + 0.2 * time_score
 

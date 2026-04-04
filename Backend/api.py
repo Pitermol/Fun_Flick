@@ -10,6 +10,7 @@ import torch
 from sentence_transformers import SentenceTransformer
 from sklearn.metrics.pairwise import cosine_similarity
 import logging
+import json
 from ml import *
 # from mangum import Mangum
 
@@ -20,8 +21,6 @@ sessions = {}
 # Автоматически загружать модель в видеокарту, если доступна
 device = "cuda" if torch.cuda.is_available() else "cpu"
 model = SentenceTransformer("paraphrase-multilingual-MiniLM-L12-v2", device=device)
-
-# print(cosine_similarity([a], [b]))
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -120,9 +119,80 @@ def api_get_new_batch():
 	else:
 		return {"status": 1}
 
+@app.route("/api/user_sessions", methods=['POST'])
+def api_user_sessions():
+	payload = request.form
+	uid = int(payload["uid"])
+	res = db_interactor.get_sessions_by_uid(uid)
+	return jsonify(res)
+
+@app.route("/api/resume_session", methods=['POST'])
+def api_resume_session():
+	payload = request.form
+	sid = int(payload["sid"])
+	uid = int(payload["uid"])
+	
+	# If session is already in memory, return its current batch
+	if sid in sessions:
+		session = sessions[sid]
+		return jsonify({"status": 0, "id": sid, "batch": session.batch})
+	
+	# Otherwise, reload from DB and recreate in-memory session
+	sess_res = db_interactor.get_session_by_id(sid)
+	if sess_res["status"] != 0:
+		return jsonify({"status": 1, "error_def": "Session not found"})
+	
+	sess_data = sess_res["session"]
+	core_res = db_interactor.get_core_by_uid(uid)
+	if core_res["status"] != 0:
+		return jsonify({"status": 1, "error_def": "Core not found"})
+	
+	core = core_res["core"]
+	core["hobbies"] = model.encode(core["hobbies"])
+	
+	context = {
+		"free_hours": float(sess_data.get("free_hours", 2)),
+		"company": int(sess_data.get("company", 1)),
+		"place": str(sess_data.get("place", "online")),
+		"props": str(sess_data.get("props", "")),
+		"vibe": str(sess_data.get("vibe", ""))
+	}
+	
+	# Parse existing swipes
+	good_str = sess_data.get("good_swipes", "")
+	bad_str = sess_data.get("bad_swipes", "")
+	good_ids = [int(x) for x in good_str.split(",") if x.strip()]
+	bad_ids = [int(x) for x in bad_str.split(",") if x.strip()]
+	shown_ids = good_ids + bad_ids
+	
+	# Generate a fresh batch for the resumed session
+	batch = compute_initial_batch(core, {"context": context})
+	# Filter out already shown activities
+	batch = [item for item in batch if item["id"] not in shown_ids]
+	if not batch:
+		# try compute_new_batch  
+		cur_session = Session(
+			session_id=sid, user_id=uid, core=core, context=context,
+			likes=good_ids, dislikes=bad_ids, shown_activity_ids=shown_ids
+		)
+		sessions[sid] = cur_session
+		batch = compute_new_batch(cur_session, model)
+		cur_session.batch = batch
+	else:
+		cur_session = Session(
+			session_id=sid, user_id=uid, core=core, context=context,
+			likes=good_ids, dislikes=bad_ids, shown_activity_ids=shown_ids,
+			batch=batch
+		)
+		cur_session.shown_activity_ids.extend([item["id"] for item in batch])
+		sessions[sid] = cur_session
+	
+	return jsonify({"status": 0, "id": sid, "batch": batch, "likes": good_ids, "dislikes": bad_ids})
+
 
 # handler = Mangum(app)
 
 if __name__ == "__main__":
 	print(1)
 	app.run(host="0.0.0.0", port=5000)
+
