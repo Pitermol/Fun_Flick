@@ -6,6 +6,7 @@ from controllers.create_session import create_session
 from controllers.add_swipe import add_swipe
 from DB.db_interaction import DBInteractor
 from pydantic import BaseModel
+import torch
 from sentence_transformers import SentenceTransformer
 from sklearn.metrics.pairwise import cosine_similarity
 import logging
@@ -15,9 +16,12 @@ from ml import *
 app = Flask(__name__)
 db_interactor = DBInteractor()
 sessions = {}
-model = SentenceTransformer("paraphrase-multilingual-MiniLM-L12-v2")
 
-print(cosine_similarity([a], [b]))
+# Автоматически загружать модель в видеокарту, если доступна
+device = "cuda" if torch.cuda.is_available() else "cpu"
+model = SentenceTransformer("paraphrase-multilingual-MiniLM-L12-v2", device=device)
+
+# print(cosine_similarity([a], [b]))
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -33,8 +37,11 @@ class Session(BaseModel):
 	context: dict
 	likes: list[int] = []
 	dislikes: list[int] = []
-	mab_state: dict[str, dict] = {}  # {activity_id: {likes, dislikes}}
+	mab_state: dict[str, dict] = {}  # {activity_subcategory: {likes, dislikes}}
 	batch: list[dict] = []
+	next_batch: list[dict] = []
+	shown_activity_ids: list[int] = []
+	current_batch_swipes: int = 0
 
 @app.route("/")
 def index():
@@ -66,12 +73,13 @@ def api_create_session():
 	res1["hobbies"] = model.encode(res1["hobbies"])
 	batch = compute_initial_batch(res1, {"context": {"free_hours": float(payload["free_hours"]), "company": int(payload["company"]), "place": payload["place"], "props": payload["props"], "vibe": payload["vibe"]}})	
 	cur_session = Session(session_id=sid, user_id=payload["uid"], core=res1, context={"free_hours": float(payload["free_hours"]), "company": int(payload["company"]), "place": payload["place"], "props": payload["props"], "vibe": payload["vibe"]}, batch=batch)
+	cur_session.shown_activity_ids.extend([item["id"] for item in batch])
 	sessions[sid] = cur_session
 	res["batch"] = batch
 	ans = jsonify(res)
 	return ans
 
-@app.route("/api/swipe")
+@app.route("/api/swipe", methods=['POST'])
 def api_swipe():
 	payload = request.form
 	session = sessions.get(int(payload["sid"]))
@@ -85,19 +93,29 @@ def api_swipe():
 			session.dislikes.append(activity_id)
 		session.mab_state[activity_subcategory] = session.mab_state.get(activity_subcategory, {"likes": 0, "dislikes": 0})
 		session.mab_state[activity_subcategory]["likes" if like else "dislikes"] += 1
-		add_swipe(int(payload["sid"]), like, activity_id)
-		new_batch = compute_new_batch(session, model)
-		session.batch = new_batch
+		add_swipe(db_interactor, int(payload["sid"]), like, activity_id)
+		
+		session.current_batch_swipes += 1
+		# Pre-compute next batch when 2 items are remaining
+		if session.current_batch_swipes == len(session.batch) - 2 and len(session.next_batch) == 0:
+			session.next_batch = compute_new_batch(session, model)
+			
 		sessions[int(payload["sid"])] = session
 		return {"status": 0}
 	return {"status": 1}
 
-@app.route("/api/generate_batch")
+@app.route("/api/generate_batch", methods=['POST'])
 def api_get_new_batch():
 	payload = request.form
 	sid = int(payload["sid"])
 	session = sessions.get(sid)
 	if session:
+		if len(session.next_batch) == 0:
+			session.next_batch = compute_new_batch(session, model)
+		session.batch = session.next_batch
+		session.next_batch = []
+		session.current_batch_swipes = 0
+		session.shown_activity_ids.extend([item["id"] for item in session.batch])
 		return {"status": 0, "batch": session.batch}
 	else:
 		return {"status": 1}
@@ -106,4 +124,5 @@ def api_get_new_batch():
 # handler = Mangum(app)
 
 if __name__ == "__main__":
-	app.run(host="0.0.0.0", port=80)
+	print(1)
+	app.run(host="0.0.0.0", port=5000)
