@@ -61,6 +61,8 @@ export default function SwipePage({ sessionId, initialBatch, onNewSession, resum
             setBatch(res.batch);
             setCurrentIndex(0);
           } else {
+            setBatch([]);
+            setCurrentIndex(0);
             setNoMoreItems(true);
           }
         } catch {
@@ -160,7 +162,7 @@ export default function SwipePage({ sessionId, initialBatch, onNewSession, resum
 
       {/* Swipe Area */}
       <div className="swipe-area">
-        {noMoreItems && !currentActivity ? (
+        {noMoreItems ? (
           <div className="empty-state">
             <span className="empty-emoji">🎉</span>
             <h2 className="heading-md">Активности закончились!</h2>
