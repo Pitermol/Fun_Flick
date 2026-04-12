@@ -17,9 +17,9 @@ try:
 except FileNotFoundError:
 	pass
 
-DBPATH = "items.db"
+DBPATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "items.db")
 
-def create_connection(db_path="../items.db"):
+def create_connection(db_path=DBPATH):
 	con = sqlite3.connect(db_path, check_same_thread=False)
 	con.row_factory = sqlite3.Row
 	cur = con.cursor()
