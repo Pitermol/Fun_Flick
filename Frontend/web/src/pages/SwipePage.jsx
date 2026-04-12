@@ -266,6 +266,7 @@ export default function SwipePage({ sessionId, initialBatch, onNewSession, resum
       {/* Results Modal */}
       {showResults && (
         <ResultsModal
+          sessionId={sessionId}
           liked={liked}
           disliked={disliked}
           resumedLikesCount={resumedLikesCount}

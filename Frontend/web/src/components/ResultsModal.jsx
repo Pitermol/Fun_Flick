@@ -1,6 +1,28 @@
-import { useMemo } from 'react';
+import { useMemo, useState, useEffect } from 'react';
+import { getTopRecommendations } from '../api/client';
 
-export default function ResultsModal({ liked, disliked, resumedLikesCount = 0, resumedDislikesCount = 0, onClose, onNewSession }) {
+export default function ResultsModal({ sessionId, liked, disliked, resumedLikesCount = 0, resumedDislikesCount = 0, onClose, onNewSession }) {
+  const [topItems, setTopItems] = useState([]);
+  const [loadingTop, setLoadingTop] = useState(false);
+
+  useEffect(() => {
+    async function fetchTop() {
+      if (liked.length + resumedLikesCount === 0) return;
+      setLoadingTop(true);
+      try {
+        const res = await getTopRecommendations(sessionId);
+        if (res.status === 0 && res.top) {
+          setTopItems(res.top);
+        }
+      } catch (err) {
+        console.error("Failed to fetch top:", err);
+      } finally {
+        setLoadingTop(false);
+      }
+    }
+    fetchTop();
+  }, [sessionId, liked.length, resumedLikesCount]);
+
   const totalLiked = liked.length + resumedLikesCount;
   const totalDisliked = disliked.length + resumedDislikesCount;
   const total = totalLiked + totalDisliked;
@@ -60,6 +82,32 @@ export default function ResultsModal({ liked, disliked, resumedLikesCount = 0, r
             </div>
           </div>
 
+          {/* TOP RECOMMENDATIONS */}
+          {totalLiked > 0 && (
+            <div style={{ marginBottom: 24 }}>
+              <h3 className="section-title">🏆 ТОП Рекомендаций для тебя</h3>
+              {loadingTop ? (
+                <div className="spinner" style={{ margin: '0 auto' }} />
+              ) : (
+                <div className="results-list" style={{ gap: 12 }}>
+                  {topItems.map((item, i) => (
+                    <div className="result-item" key={item.id} style={{ background: 'var(--bg-secondary)', border: '1px solid var(--accent-primary)', transform: i === 0 ? 'scale(1.02)' : 'none' }}>
+                      <div className="result-number" style={{ background: 'var(--gradient-primary)', color: 'white' }}>{i + 1}</div>
+                      <div className="result-info">
+                        <div className="result-name">{item.name}</div>
+                        <div className="result-category">{item.category} › {item.subcategory}</div>
+                      </div>
+                      <div className="result-time" style={{ flexDirection: 'column', alignItems: 'flex-end' }}>
+                        <span>⏱ {item.time} мин</span>
+                        <span style={{ fontSize: '11px', opacity: 0.7 }}>💸 {item.cost === 0 ? 'Бесплатно' : `${item.cost} ₽`}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Category Chart */}
           {categoryStats.length > 0 && (
             <div className="chart-container">
@@ -98,7 +146,7 @@ export default function ResultsModal({ liked, disliked, resumedLikesCount = 0, r
           )}
 
           {/* Liked Activities List */}
-          <h3 className="section-title" style={{ marginBottom: 12 }}>❤️ Понравившиеся активности</h3>
+          <h3 className="section-title" style={{ marginBottom: 12 }}>❤️ Все понравившиеся активности</h3>
           {liked.length === 0 && resumedLikesCount === 0 ? (
             <div className="empty-state">
               <span className="empty-emoji">🤔</span>

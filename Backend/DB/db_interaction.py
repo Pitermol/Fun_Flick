@@ -2,7 +2,7 @@ import sqlite3
 import datetime
 import os
 
-DBPATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "db.db")
+DBPATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "items.db")
 # print(DBPATH)
 
 def create_connection(db_path="./db.db"):
@@ -87,12 +87,12 @@ class DBInteractor:
 		finally:
 			con.close()
 
-	def create_session(self, uid, free_hours=None, company=None, place=None, props=None, vibe=None, good_swipes="", bad_swipes=""):
+	def create_session(self, uid, free_hours=None, company=None, place=None, budget=None, vibe=None, good_swipes="", bad_swipes=""):
 		con, cur = create_connection(DBPATH)
 		try:
 			time = datetime.datetime.now().strftime('%Y-%m-%d_%H:%M:%S')
-			query = "INSERT INTO Sessions (user_id, free_hours, company, place, props, vibe, good_swipes, bad_swipes, date_of_creation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-			cur.execute(query, (uid, free_hours, company, place, props, vibe, good_swipes, bad_swipes, time))
+			query = "INSERT INTO Sessions (user_id, free_hours, company, place, budget, vibe, good_swipes, bad_swipes, date_of_creation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+			cur.execute(query, (uid, free_hours, company, place, budget, vibe, good_swipes, bad_swipes, time))
 			con.commit()
 
 			query = "SELECT id FROM Sessions WHERE user_id = ? AND date_of_creation = ?"

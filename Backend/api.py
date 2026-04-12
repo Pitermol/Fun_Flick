@@ -66,12 +66,12 @@ def api_fill_core_form():
 @app.route("/api/create_session", methods=['POST'])
 def api_create_session():
 	payload = request.form
-	res = create_session(db_interactor, int(payload["uid"]), float(payload["free_hours"]), int(payload["company"]), payload["place"], payload["props"], payload["vibe"])
+	res = create_session(db_interactor, int(payload["uid"]), float(payload["free_hours"]), int(payload["company"]), payload["place"], int(payload["budget"] if "budget" in payload else 0), payload["vibe"])
 	sid = int(res["id"])
 	res1 = db_interactor.get_core_by_uid(int(payload["uid"]))["core"]
 	res1["hobbies"] = model.encode(res1["hobbies"])
-	batch = compute_initial_batch(res1, {"context": {"free_hours": float(payload["free_hours"]), "company": int(payload["company"]), "place": payload["place"], "props": payload["props"], "vibe": payload["vibe"]}})	
-	cur_session = Session(session_id=sid, user_id=payload["uid"], core=res1, context={"free_hours": float(payload["free_hours"]), "company": int(payload["company"]), "place": payload["place"], "props": payload["props"], "vibe": payload["vibe"]}, batch=batch)
+	batch = compute_initial_batch(res1, {"context": {"free_hours": float(payload["free_hours"]), "company": int(payload["company"]), "place": payload["place"], "budget": int(payload.get("budget", 0)), "vibe": payload["vibe"]}})	
+	cur_session = Session(session_id=sid, user_id=payload["uid"], core=res1, context={"free_hours": float(payload["free_hours"]), "company": int(payload["company"]), "place": payload["place"], "budget": int(payload.get("budget", 0)), "vibe": payload["vibe"]}, batch=batch)
 	cur_session.shown_activity_ids.extend([item["id"] for item in batch])
 	sessions[sid] = cur_session
 	res["batch"] = batch
@@ -154,7 +154,7 @@ def api_resume_session():
 		"free_hours": float(sess_data.get("free_hours", 2)),
 		"company": int(sess_data.get("company", 1)),
 		"place": str(sess_data.get("place", "online")),
-		"props": str(sess_data.get("props", "")),
+		"budget": int(sess_data.get("budget", 0) or 0),
 		"vibe": str(sess_data.get("vibe", ""))
 	}
 	
@@ -188,6 +188,29 @@ def api_resume_session():
 		sessions[sid] = cur_session
 	
 	return jsonify({"status": 0, "id": sid, "batch": batch, "likes": good_ids, "dislikes": bad_ids})
+
+@app.route("/api/top_recommendations", methods=['POST'])
+def api_top_recommendations():
+	payload = request.form
+	sid = int(payload["sid"])
+	
+	if sid in sessions:
+		session = sessions[sid]
+		good_ids = session.likes
+	else:
+		sess_res = db_interactor.get_session_by_id(sid)
+		if sess_res["status"] != 0:
+			return jsonify({"status": 1, "error_def": "Session not found"})
+		good_str = sess_res["session"].get("good_swipes", "")
+		good_ids = [int(x) for x in good_str.split(",") if x.strip()]
+		
+	if not good_ids:
+		return jsonify({"status": 0, "top": []})
+		
+	# Compute ranking among good_ids
+	# To do this correctly, we will just call a ranking function from ml
+	best_items = get_top_ranked(good_ids, sid, sessions, db_interactor, model)
+	return jsonify({"status": 0, "top": best_items})
 
 
 # handler = Mangum(app)

@@ -24,13 +24,13 @@ export async function fillCoreForm(uid, sex, age, hobbies, likeSport) {
   });
 }
 
-export async function createSession(uid, freeHours, company, place, props, vibe) {
+export async function createSession(uid, freeHours, company, place, budget, vibe) {
   return post('/create_session', {
     uid: String(uid),
     free_hours: String(freeHours),
     company: String(company),
     place,
-    props,
+    budget: String(budget),
     vibe,
   });
 }
@@ -54,4 +54,8 @@ export async function getUserSessions(uid) {
 
 export async function resumeSession(sid, uid) {
   return post('/resume_session', { sid: String(sid), uid: String(uid) });
+}
+
+export async function getTopRecommendations(sid) {
+  return post('/top_recommendations', { sid: String(sid) });
 }

@@ -1,16 +1,7 @@
 import { useState } from 'react';
 import { createSession } from '../api/client';
 
-const PROP_OPTIONS = [
-  { label: '💻 Компьютер', value: 'computer' },
-  { label: '📱 Телефон', value: 'phone' },
-  { label: '🌐 Интернет', value: 'internet' },
-  { label: '🎲 Настолки', value: 'board_game' },
-  { label: '🃏 Карты', value: 'card_deck' },
-  { label: '📝 Бумага/ручка', value: 'paper,pen' },
-  { label: '📺 Телевизор', value: 'tv' },
-  { label: '🥏 Фрисби', value: 'frisbee' },
-];
+
 
 const MOODS = [
   { emoji: '🎉', label: 'Развлечься', value: 'fun' },
@@ -25,17 +16,11 @@ export default function SessionFormPage({ userId, onSessionCreated, onBack }) {
   const [freeHours, setFreeHours] = useState(2);
   const [company, setCompany] = useState(1);
   const [place, setPlace] = useState('online');
-  const [props, setProps] = useState(['internet', 'phone']);
+  const [budget, setBudget] = useState(0); // 0, 1000, 3000, 99999 (unlimited)
   const [vibe, setVibe] = useState('');
   const [loading, setLoading] = useState(false);
 
-  function toggleProp(propValue) {
-    setProps((prev) =>
-      prev.includes(propValue) ? prev.filter((p) => p !== propValue) : [...prev, propValue]
-    );
-  }
-
-  const canSubmit = vibe !== '' && props.length > 0;
+  const canSubmit = vibe !== '';
 
   async function handleSubmit() {
     if (!canSubmit) return;
@@ -46,7 +31,7 @@ export default function SessionFormPage({ userId, onSessionCreated, onBack }) {
         freeHours,
         company,
         place,
-        props.join(','),
+        budget,
         vibe
       );
       if (res.status === 0 && res.batch) {
@@ -140,19 +125,34 @@ export default function SessionFormPage({ userId, onSessionCreated, onBack }) {
         </div>
       </div>
 
-      {/* Props */}
+      {/* Budget */}
       <div className="section">
-        <div className="section-title">🎒 Что есть под рукой</div>
+        <div className="section-title">💸 Бюджет</div>
         <div className="chips-container">
-          {PROP_OPTIONS.map((opt) => (
-            <button
-              key={opt.value}
-              className={`chip ${props.includes(opt.value) ? 'active' : ''}`}
-              onClick={() => toggleProp(opt.value)}
-            >
-              {opt.label}
-            </button>
-          ))}
+          <button
+            className={`chip ${budget === 0 ? 'active' : ''}`}
+            onClick={() => setBudget(0)}
+          >
+            Бесплатно (0 ₽)
+          </button>
+          <button
+            className={`chip ${budget === 1000 ? 'active' : ''}`}
+            onClick={() => setBudget(1000)}
+          >
+            До 1000 ₽
+          </button>
+          <button
+            className={`chip ${budget === 3000 ? 'active' : ''}`}
+            onClick={() => setBudget(3000)}
+          >
+            До 3000 ₽
+          </button>
+          <button
+            className={`chip ${budget === 99999 ? 'active' : ''}`}
+            onClick={() => setBudget(99999)}
+          >
+            Без ограничений
+          </button>
         </div>
       </div>
 
